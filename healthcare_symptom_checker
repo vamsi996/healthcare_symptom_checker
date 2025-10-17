@@ -1,0 +1,203 @@
+import sqlite3
+import json
+from datetime import datetime
+
+class HistoryDB:
+    def __init__(self, path="./symptom_history.db"):
+        self.path = path
+        self._init_db()
+
+    def _init_db(self):
+        conn = sqlite3.connect(self.path)
+        cur = conn.cursor()
+        curimport os
+import json
+from dotenv import load_dotenv
+load_dotenv()
+
+try:
+    import openai
+except Exception:
+    openai = None
+
+class LLMClient:
+    def __init__(self, api_key=None, mock=True):
+        self.api_key = api_key or os.getenv("OPENAI_API_KEY")
+        self.mock = mock or (self.api_key is None)
+        if not self.mock and openai is None:
+            raise RuntimeError("openai package not installed or failed to import")
+        if not self.mock:
+            openai.api_key = self.api_key
+
+    def call(self, prompt: str):
+        if self.mock:
+            parsed = {
+                "conditions": ["Common cold", "Viral pharyngitis"],
+                "recommendations": [
+                    "Rest and hydrate",
+                    "Take paracetamol for fever",
+                    "Consult GP if symptoms worsen or >3 days"
+                ],
+                "disclaimer": "Educational only — not medical advice."
+            }
+            return parsed
+
+        resp = openai.ChatCompletion.create(
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=400,
+            temperature=0.0,
+        )
+        text = resp.choices[0].message.content.strip()
+        try:
+            obj = json.loads(text)
+            return obj
+        except Exception:
+            return text
+.execute(
+            """CREATE TABLE IF NOT EXISTS history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT,
+                symptoms TEXT,
+                result_json TEXT
+            )"""
+        )
+        conn.commit()
+        conn.close()
+
+    def save(self, symptoms: str, result: dict):
+        conn = sqlite3.connect(self.path)
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO history (timestamp, symptoms, result_json) VALUES (?, ?, ?)",
+            (datetime.utcnow().isoformat(), symptoms, json.dumps(result)),
+        )
+        conn.commit()
+        conn.close()
+
+    def get_all(self):
+        conn = sqlite3.connect(self.path)
+        cur = conn.cursor()
+        cur.execute("SELECT id, timestamp, symptoms, result_json FROM history ORDER BY id DESC")
+        rows = cur.fetchall()
+        conn.close()
+        return [
+            {
+                "id": r[0],
+                "timestamp": r[1],
+                "symptoms": r[2],
+                "result": json.loads(r[3]) if r[3] else None,
+            }
+        from fastapi import FastAPI, Request, HTTPException
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
+import os
+from dotenv import load_dotenv
+from llm_client import LLMClient
+from db import HistoryDB
+
+load_dotenv()
+
+USE_MOCK = os.getenv("USE_MOCK_LLM", "true").lower() in ["1", "true", "yes"]
+ENABLE_HISTORY = os.getenv("ENABLE_HISTORY", "true").lower() in ["1", "true", "yes"]
+OPENAI_KEY = os.getenv("OPENAI_API_KEY")
+
+app = FastAPI(title="Healthcare Symptom Checker")
+
+app.mount("/static", StaticFiles(directory="static"), name="static")
+templates = Jinja2Templates(directory="templates")
+
+llm = LLMClient(api_key=OPENAI_KEY, mock=USE_MOCK)
+
+history_db = None
+if ENABLE_HISTORY:
+    history_db = HistoryDB(os.getenv("DATABASE_PATH", "./symptom_history.db"))
+
+class SymptomRequest(BaseModel):
+    symptoms: str
+
+@app.get("/", response_class=HTMLResponse)
+async def homepage(request: Request):
+    return templates.TemplateResponse("index.html", {"request": request})
+
+@app.post("/api/check-symptom")
+async def check_symptom(payload: SymptomRequest):
+    symptoms = payload.symptoms.strip()
+    if not symptoms:
+        raise HTTPException(status_code=400, detail="Symptoms cannot be empty")
+
+    prompt = f"""
+You are a helpful, cautious medical-education assistant. The user reports: {symptoms}
+Please produce a JSON object with three keys:
+- conditions: a short bullet list of possible conditions (educational, not definitive), each 2-4 words
+- recommendations: 3-5 pragmatic next steps (self-care and when to see a doctor)
+- disclaimer: a one-sentence clear disclaimer that this is not medical advice
+Respond ONLY with a JSON object. Keep language concise and factual.
+"""
+
+    llm_resp = llm.call(prompt)
+
+    result = {
+        "conditions": llm_resp.get("conditions") if isinstance(llm_resp, dict) else None,
+        "recommendations": llm_resp.get("recommendations") if isinstance(llm_resp, dict) else None,
+        "disclaimer": llm_resp.get("disclaimer") if isinstance(llm_resp, dict) else None,
+        "raw_output": llm_resp if not isinstance(llm_resp, dict) else None,
+    }
+
+    if ENABLE_HISTORY and history_db is not None:
+        history_db.save(symptoms, result)
+
+    return JSONResponse(content={"success": True, "data": result})
+
+@app.get("/api/history")
+async def get_history():
+    if not ENABLE_HISTORY or history_db is None:
+        return JSONResponse(content={"success": False, "error": "History disabled"})
+    return JSONResponse(content={"success": True, "data": history_db.get_all()})
+    for r in document.getElementById('checkBtn').addEventListener('click', async () => {
+  const s = document.getElementById('symptoms').value;
+  const r = document.getElementById('result');
+  const resp = await fetch('/api/check-symptom', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ symptoms: s })
+  });
+  const data = await resp.json();
+  r.textContent = JSON.stringify(data, null, 2);
+});
+rows
+        ]
+fastapi==0.100.0
+uvicorn==0.22.0
+python-dotenv==1.0.0
+openai==1.0.0
+requests==2<!doctype html>
+<html>
+<head>
+  <meta charset='utf-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1'>
+  <title>Healthcare Symptom Checker</title>
+</head>
+<body>
+  <h1>Healthcare Symptom Checker</h1>
+  <textarea id='symptoms'></textarea>
+  <button id='checkBtn'>Check</button>
+  <pre id='result'></pre>
+  <script src='/static/app.js'></script>
+</body>
+</html>
+.31.0
+pytest==7.4.0from fastapi.testclient import TestClient
+import os
+os.environ['USE_MOCK_LLM'] = 'true'
+from main import app
+client = TestClient(app)
+
+def test_check_valid():
+    res = client.post('/api/check-symptom', json={'symptoms': 'fever and sore throat'})
+    assert res.status_code == 200
+    j = res.json()
+    assert j['success'] is True
+
